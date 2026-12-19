@@ -7,29 +7,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: curl variants
+      - name: probes
         run: |
-          U=https://api.glovoapp.com/discovery-mcp/mcp
           B='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
           H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
-          CH='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-          run() { echo "== $1"; shift; curl -s -m 20 -o /tmp/b -w 'status=%{http_code} server=%{header_server}\n' "$@"; head -c 200 /tmp/b; echo; }
-          run "UA Claude-User"   -X POST "$U" "${H[@]}" -H 'User-Agent: Claude-User' -d "$B"
-          run "UA curl default"  -X POST "$U" "${H[@]}" -d "$B"
-          run "UA Chrome"        -X POST "$U" "${H[@]}" -H "User-Agent: $CH" -d "$B"
-          run "UA Chrome+Origin" -X POST "$U" "${H[@]}" -H "User-Agent: $CH" -H 'Origin: https://glovoapp.com' -H 'Referer: https://glovoapp.com/' -d "$B"
-          run "GET root"         "https://glovoapp.com/" -H "User-Agent: $CH"
-          echo "runner ip: $(curl -s -m 10 https://api.ipify.org)"
-      - name: curl_cffi chrome fingerprint
-        run: |
-          pip install -q curl_cffi
-          python3 - <<'P'
-          from curl_cffi import requests
-          U="https://api.glovoapp.com/discovery-mcp/mcp"
-          B={"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}
-          for ua in (None,"Claude-User"):
-              h={"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
-              if ua: h["User-Agent"]=ua
-              r=requests.post(U,json=B,headers=h,impersonate="chrome",timeout=20)
-              print("curl_cffi",ua,r.status_code,r.text[:200].replace("\n"," "))
-          P
+          p() { echo "== $1"; shift; curl -s -i -m 20 "$@" | head -c 700 | tr -d '\r' | grep -v -i -E '^(set-cookie|report-to|nel)'; echo; }
+          p "POST mcp (full headers)" -X POST https://api.glovoapp.com/discovery-mcp/mcp "${H[@]}" -d "$B"
+          p "GET mcp" https://api.glovoapp.com/discovery-mcp/mcp
+          p "OPTIONS mcp" -X OPTIONS https://api.glovoapp.com/discovery-mcp/mcp -H 'Origin: https://gemini.google.com' -H 'Access-Control-Request-Method: POST'
+          p "POST trailing slash" -X POST https://api.glovoapp.com/discovery-mcp/mcp/ "${H[@]}" -d "$B"
+          p "POST wrong path (control)" -X POST https://api.glovoapp.com/discovery-mcp/nope "${H[@]}" -d "$B"
+          p "GET .well-known oauth" https://api.glovoapp.com/.well-known/oauth-protected-resource
